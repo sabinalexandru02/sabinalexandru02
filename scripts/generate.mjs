@@ -3,8 +3,8 @@
 //   GH_TOKEN=... node scripts/generate.mjs     header + live stats
 //   node scripts/generate.mjs --header         header, with an empty stats card
 //
-// Only totals are written to the cards. Private repository names are never
-// saved or logged, because this repo and its Action logs are public.
+// Private repository names are never saved or logged unless you turn on
+// showPrivateRepoName, because this repo and its Action logs are public.
 
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 
@@ -15,11 +15,13 @@ const CONFIG = {
   role: "Full Stack Developer",
   facts: [
     ["Based in", "București, România"],
-    ["Building", "My Creative Studio"],
+    ["Building", "neonix-ro"],
     ["Learning", "Figma"],
   ],
   hideLanguages: [], // e.g. ["Hack", "ShaderLab"]
-  maxLanguages: 6,
+  maxLanguages: 30, // the rest is grouped as Other
+  // Keep false: private repo names would become visible to everyone.
+  showPrivateRepoName: false,
 };
 // -----------------------------
 
@@ -28,13 +30,13 @@ const THEMES = {
     bg: "#15171c", dot: "#2a2e37", ink: "#f1f3f7", muted: "#9aa3b2", line: "#2a2e37",
     accent: "#5b87ff", onAccent: "#0d1017", guest: "#ff8a5c", handle: "#15171c",
     heat: ["#22262e", "#263a6e", "#3657a8", "#5b87ff", "#b3c8ff"],
-    langs: ["#5b87ff", "#ff8a5c", "#4fc7a1", "#e6c04f", "#c58cf0", "#7f8a9c"],
+    langs: ["#5b87ff", "#ff8a5c", "#4fc7a1", "#e6c04f", "#c58cf0", "#4cc3e6", "#f27aa5", "#a4cf5a", "#d9a27a", "#8f9bff", "#e0655f", "#7f8a9c"],
   },
   light: {
     bg: "#f0f3f8", dot: "#d3dae5", ink: "#14171d", muted: "#566072", line: "#d3dae5",
     accent: "#2f62f0", onAccent: "#ffffff", guest: "#d9531e", handle: "#ffffff",
     heat: ["#dfe5ee", "#b7c9fb", "#7f9ff7", "#2f62f0", "#173a9e"],
-    langs: ["#2f62f0", "#d9531e", "#14896a", "#b08504", "#8a45c4", "#6b7688"],
+    langs: ["#2f62f0", "#d9531e", "#14896a", "#b08504", "#8a45c4", "#0b86a8", "#c93a72", "#5f8a12", "#96603a", "#5a5fd6", "#b3302c", "#6b7688"],
   },
 };
 
@@ -159,19 +161,31 @@ function stats(t, s) {
     b += `<clipPath id="c"><rect x="48" y="378" width="${full}" height="16" rx="8"/></clipPath><g clip-path="url(#c)">`;
     s.langs.forEach((l, i) => {
       const w = (full * l.pct) / 100;
-      b += `<rect x="${x.toFixed(1)}" y="378" width="${Math.max(w - 2, 1).toFixed(1)}" height="16" fill="${t.langs[i % 6]}"/>`;
+      b += `<rect x="${x.toFixed(1)}" y="378" width="${Math.max(w - 2, 1).toFixed(1)}" height="16" fill="${t.langs[Math.min(i, 11)]}"/>`;
       x += w;
     });
     b += "</g>";
     s.langs.forEach((l, i) => {
       const cx = 48 + (i % 3) * 254, cy = 430 + Math.floor(i / 3) * 34;
-      b += `<circle cx="${cx + 6}" cy="${cy - 6}" r="6" fill="${t.langs[i % 6]}"/>`;
+      b += `<circle cx="${cx + 6}" cy="${cy - 6}" r="6" fill="${t.langs[Math.min(i, 11)]}"/>`;
       b += text(l.name, cx + 22, cy, 19, t.ink, { font: "bold" });
       b += text(`${l.pct < 0.1 ? "<0.1" : l.pct.toFixed(1)}%`, cx + 30 + width(l.name, 19, "bold"), cy, 19, t.muted);
     });
     h = 430 + Math.floor((s.langs.length - 1) / 3) * 34 + 34;
   }
-  const alt = `${big} contributions since ${s.since} (${scope}). ${row.map((r) => r.join(": ")).join(", ")}. Languages: ${s.langs.map((l) => `${l.name} ${l.pct.toFixed(1)}%`).join(", ") || "none"}.`;
+  let lastAlt = "";
+  if (s.last) {
+    const when = new Date(s.last.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Europe/Bucharest" });
+    let name = s.last.name;
+    while (width(name, 24, "bold") > 480) name = name.slice(0, -4) + "...";
+    const y = h - 10;
+    b += `<path d="M48 ${y}H${W - 48}" stroke="${t.line}"/>`;
+    b += text("Latest commit in", 48, y + 36, 18, t.muted) + text(name, 48, y + 65, 24, t.accent, { font: "bold" });
+    b += text(when, W - 48, y + 65, 20, t.ink, { anchor: "end" });
+    h = y + 97;
+    lastAlt = ` Latest commit in: ${s.last.name}, ${when}.`;
+  }
+  const alt = `${big} contributions since ${s.since} (${scope}). ${row.map((r) => r.join(": ")).join(", ")}. Languages: ${s.langs.map((l) => `${l.name} ${l.pct.toFixed(1)}%`).join(", ") || "none"}.${lastAlt}`;
   return frame(t, h, alt, b);
 }
 
@@ -191,7 +205,8 @@ async function gql(query, variables) {
   if (!res.ok) throw new Error(`GitHub API answered with status ${res.status}`);
   const json = await res.json();
   // Error messages can mention private repos, so only the type is reported.
-  if (json.errors || !json.data?.user) throw new Error(`GitHub API error: ${json.errors?.map((e) => e.type || "UNKNOWN").join(", ") || "user not found"}`);
+  // Repos blocked by an organization are skipped, the rest still counts.
+  if (!json.data?.user) throw new Error(`GitHub API error: ${json.errors?.map((e) => e.type || "UNKNOWN").join(", ") || "user not found"}`);
   return json.data.user;
 }
 
@@ -209,7 +224,7 @@ export function streaks(days) {
 async function collect() {
   const login = CONFIG.login;
   const base = await gql(`query($login:String!){user(login:$login){
-    pullRequests{totalCount} contributionsCollection{contributionYears}}}`, { login });
+    id pullRequests{totalCount} contributionsCollection{contributionYears}}}`, { login });
   const now = new Date();
   const years = base.contributionsCollection.contributionYears.sort((a, b) => a - b);
 
@@ -228,20 +243,42 @@ async function collect() {
   const today = now.toISOString().slice(0, 10);
   const days = [...byDate].map(([date, count]) => ({ date, count })).filter((d) => d.date <= today).sort((a, b) => (a.date < b.date ? -1 : 1));
 
+  // Repos you own, plus every team or organization repo that has your commits.
+  const repos = new Map();
+  const sources = {
+    repositories: "affiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],ownerAffiliations:[OWNER,COLLABORATOR,ORGANIZATION_MEMBER],isFork:false",
+    repositoriesContributedTo: "contributionTypes:[COMMIT],includeUserRepositories:true",
+  };
+  for (const [field, args] of Object.entries(sources)) {
+    for (let after = null, more = true; more; ) {
+      const { [field]: r } = await gql(`query($login:String!,$after:String,$id:ID!){user(login:$login){
+        ${field}(first:25,after:$after,${args}){pageInfo{hasNextPage endCursor}
+          nodes{id name isPrivate owner{login} defaultBranchRef{target{... on Commit{history(first:1,author:{id:$id}){nodes{committedDate}}}}} languages(first:50,orderBy:{field:SIZE,direction:DESC}){edges{size node{name}}}}}}}`, { login, after, id: base.id });
+      if (!r) break;
+      for (const repo of r.nodes) {
+        if (!repo) continue;
+        const mine = repo.owner.login === login || field === "repositoriesContributedTo" || repo.defaultBranchRef?.target?.history?.nodes?.length;
+        if (mine) repos.set(repo.id, repo);
+      }
+      more = r.pageInfo.hasNextPage;
+      after = r.pageInfo.endCursor;
+    }
+  }
   const sizes = new Map();
   let includesPrivate = false;
-  for (let after = null, more = true; more; ) {
-    const { repositories: r } = await gql(`query($login:String!,$after:String){user(login:$login){
-      repositories(first:50,after:$after,ownerAffiliations:OWNER,isFork:false){pageInfo{hasNextPage endCursor}
-        nodes{isPrivate languages(first:20,orderBy:{field:SIZE,direction:DESC}){edges{size node{name}}}}}}}`, { login, after });
-    for (const repo of r.nodes) {
-      if (repo.isPrivate) includesPrivate = true;
-      for (const { size, node } of repo.languages.edges) {
-        if (!CONFIG.hideLanguages.includes(node.name)) sizes.set(node.name, (sizes.get(node.name) || 0) + size);
-      }
+  let last = null;
+  for (const repo of repos.values()) {
+    if (repo.isPrivate) includesPrivate = true;
+    // This profile repo holds only the card generator, so it is left out.
+    if (repo.name === login && repo.owner.login === login) continue;
+    const date = repo.defaultBranchRef?.target?.history?.nodes?.[0]?.committedDate;
+    if (date && (!last || date > last.date)) {
+      last = { date, name: repo.isPrivate && !CONFIG.showPrivateRepoName ? "Private repository" : repo.name };
     }
-    more = r.pageInfo.hasNextPage;
-    after = r.pageInfo.endCursor;
+    // Every repo weighs the same, so one huge repo does not hide the others.
+    const langs = (repo.languages?.edges || []).filter((e) => !CONFIG.hideLanguages.includes(e.node.name));
+    const repoSize = langs.reduce((a, e) => a + e.size, 0);
+    for (const { size, node } of langs) sizes.set(node.name, (sizes.get(node.name) || 0) + size / repoSize);
   }
   const sum = [...sizes.values()].reduce((a, b) => a + b, 0);
   const sorted = [...sizes].sort((a, b) => b[1] - a[1]).map(([name, size]) => ({ name, pct: (size / sum) * 100 }));
@@ -250,7 +287,7 @@ async function collect() {
     langs.pop();
     langs.push({ name: "Other", pct: 100 - langs.reduce((a, l) => a + l.pct, 0) });
   }
-  return { total, commits, prs: base.pullRequests.totalCount, since: years[0] ?? now.getUTCFullYear(), days, langs, includesPrivate, ...streaks(days) };
+  return { total, commits, prs: base.pullRequests.totalCount, since: years[0] ?? now.getUTCFullYear(), days, langs, last, includesPrivate, ...streaks(days) };
 }
 
 // ---------- run ----------
@@ -262,7 +299,11 @@ if (process.argv.includes("--header")) {
   await save("stats", waiting);
 } else {
   if (!process.env.GH_TOKEN) throw new Error("GH_TOKEN is missing");
+  // The built-in Actions token starts with ghs_ and cannot see private repos.
+  const fallback = process.env.GH_TOKEN.startsWith("ghs_");
+  if (fallback) console.log("::warning::STATS_TOKEN was not found, so only public data was used.");
   const data = await collect();
+  if (!fallback && !data.includesPrivate) console.log("::warning::STATS_TOKEN works, but it sees no private repos. Check that it has the repo scope.");
   await save("stats", (t) => stats(t, data));
   console.log(`Cards updated (${data.includesPrivate ? "with" : "without"} private repos).`);
 }

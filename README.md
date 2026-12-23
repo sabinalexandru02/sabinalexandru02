@@ -1,7 +1,11 @@
+<a href="https://github.com/neonix-ro">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.svg">
-  <img src="assets/header-light.svg" width="100%" alt="Sabin Alexandru, Full Stack Developer. Based in București, România. Building My Creative Studio. Learning Figma.">
+  <img src="assets/header-light.svg" width="100%" alt="Sabin Alexandru, Full Stack Developer. Based in București, România. Building neonix-ro. Learning Figma.">
 </picture>
+</a>
+
+Currently building [**neonix-ro**](https://github.com/neonix-ro).
 
 ### Stack
 
