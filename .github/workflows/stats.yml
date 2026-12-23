@@ -1,0 +1,37 @@
+name: Update README cards
+
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/**", ".github/workflows/stats.yml"]
+  schedule:
+    - cron: "23 3 * * *" # every day
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: readme-cards
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        
+      - name: Draw cards
+        run: node scripts/generate.mjs
+        env:
+          GH_TOKEN: ${{ secrets.STATS_TOKEN || github.token }}
+          GH_LOGIN: ${{ github.repository_owner }}
+
+      - name: Commit if something changed
+        run: |
+          git add assets
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update README cards"
+          git pull --rebase
+          git push
